@@ -13026,7 +13026,7 @@
   "instanceAi.thinkingWord.workflow.fromThisToThat": "从前序到后续",
   "instanceAi.thinkingWord.workflow.betweenTriggerAndOutcome": "在触发与结果之间",
   "instanceAi.thinkingWord.workflow.aThoughtBranchesOut": "思路正在分叉",
-  "instanceAi.thinkingWord.workflow.routingAFueIdeas": "正在梳理一些想法",
+  "instanceAi.thinkingWord.workflow.routingAFueIdeas": "正在梳理一些思路",
   "instanceAi.thinkingWord.workflow.mappingTheWhatAndHow": "正在映射目标与实现方式",
   "instanceAi.thinkingWord.workflow.turningIdeasIntoLogic": "正在将想法转化为逻辑",
   "instanceAi.thinkingWord.workflow.givingTheLogicAShape": "正在构建逻辑形态",
@@ -14007,5 +14007,10 @@
   "selfHealing.config.assistantDisabledNotice.link": "开启",
   "selfHealing.config.assistantSetupIncompleteNotice": "n8n 助手尚未设置，因此无法运行自我修复功能。",
   "selfHealing.config.assistantSetupIncompleteNotice.askAdmin": "请联系实例所有者或管理员以完成设置。",
-  "selfHealing.config.assistantSetupIncompleteNotice.link": "完成设置"
+  "selfHealing.config.assistantSetupIncompleteNotice.link": "完成设置",
+  "engineV2Compatibility.dialog.titleWarnings": "在引擎 v2 上运行此工作流之前请先检查",
+  "engineV2Compatibility.kind.temporary": "目前请在引擎 v1 上运行此工作流。",
+  "engineV2Compatibility.reason.retryOnFail": "引擎 v2 暂不支持运行此节点，因为它使用了“失败时重试”。",
+  "engineV2Compatibility.reason.alwaysOutputData": "引擎 v2 暂不支持运行此节点，因为它使用了“始终输出数据”。",
+  "engineV2Compatibility.reason.executeOnce": "引擎 v2 暂不支持运行此节点，因为它使用了“仅执行一次”。"
 }
