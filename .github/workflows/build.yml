@@ -28,18 +28,87 @@ jobs:
           INPUT_VER="${{ github.event.inputs.version }}"
           
           if [ -n "$INPUT_VER" ]; then
-            TARGET_VER="$INPUT_VER"
+            TARGET_VER="${INPUT_VER#v}"
             echo "👉 [Manual Mode] Target version: ${TARGET_VER}"
           else
-            echo "🔍 [Auto Mode] Querying official n8n dist-tags (stable track)..."
-            TARGET_VER=$(curl -fsSL --connect-timeout 5 --max-time 10 "https://registry.npmjs.org/-/package/n8n/dist-tags" 2>/dev/null | jq -r '.stable // .latest // empty' || true)
-            
+            echo "🔍 [Auto Mode] Querying official n8n stable track..."
+
+            # 1. Primary: Git tags (refs/tags/stable -> matching n8n@X.Y.Z, immune to GitHub API rate limits & npm lag)
+            TAG_REFS=$(git ls-remote --tags https://github.com/n8n-io/n8n.git 2>/dev/null || true)
+            if [ -n "$TAG_REFS" ]; then
+              TARGET_VER=$(echo "$TAG_REFS" | awk '
+                {
+                  sha = $1; ref = $2
+                  if (ref == "refs/tags/stable^{}") stable_peeled = sha
+                  else if (ref == "refs/tags/stable") stable_raw = sha
+                  else if (ref ~ /^refs\/tags\/n8n@[0-9]+\.[0-9]+\.[0-9]+\^\{\}$/) {
+                    v = ref; sub(/^refs\/tags\/n8n@/, "", v); sub(/\^\{\}$/, "", v)
+                    peeled[v] = sha
+                  }
+                  else if (ref ~ /^refs\/tags\/n8n@[0-9]+\.[0-9]+\.[0-9]+$/) {
+                    v = ref; sub(/^refs\/tags\/n8n@/, "", v)
+                    raw[v] = sha
+                  }
+                }
+                END {
+                  target = (stable_peeled != "" ? stable_peeled : stable_raw)
+                  if (target != "") {
+                    for (v in raw) {
+                      c = (v in peeled ? peeled[v] : raw[v])
+                      if (c == target) print v
+                    }
+                  }
+                }
+              ' | sort -V | tail -n1 || true)
+            fi
+
+            # 2. Fallback 1: GitHub Releases "stable" alias release
             if [ -z "$TARGET_VER" ]; then
-              echo "🔍 Falling back to GitHub Releases API..."
-              TARGET_VER=$(curl -fsSL --connect-timeout 5 --max-time 10 -H "Accept: application/vnd.github.v3+json" "https://api.github.com/repos/n8n-io/n8n/releases" 2>/dev/null \
-                | jq -r '[.[] | select(.prerelease == false and (.tag_name | contains("alpha") or contains("beta") | not))] | .[0].tag_name' \
-                | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' \
-                | head -n1 || true)
+              echo "🔍 Falling back to GitHub Releases stable tag..."
+              STABLE_REL=$(curl -fsSL --connect-timeout 5 --max-time 10 \
+                -H "Accept: application/vnd.github.v3+json" \
+                -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
+                "https://api.github.com/repos/n8n-io/n8n/releases/tags/stable" 2>/dev/null || true)
+              if [ -n "$STABLE_REL" ]; then
+                TARGET_VER=$(echo "$STABLE_REL" \
+                  | jq -r '.target_commitish // empty' \
+                  | grep -oE '^release/[0-9]+\.[0-9]+\.[0-9]+$' \
+                  | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' \
+                  | head -n1 || true)
+                if [ -z "$TARGET_VER" ]; then
+                  TARGET_VER=$(echo "$STABLE_REL" \
+                    | jq -r '.body // empty' \
+                    | grep -oE '(n8n@|\[)[0-9]+\.[0-9]+\.[0-9]+' \
+                    | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' \
+                    | head -n1 || true)
+                fi
+              fi
+            fi
+
+            # 3. Fallback 2: GitHub Releases list (strictly match n8n@X.Y.Z, sort by semver to avoid v2 backports overriding v3)
+            if [ -z "$TARGET_VER" ]; then
+              echo "🔍 Falling back to GitHub Releases list..."
+              TARGET_VER=$(curl -fsSL --connect-timeout 5 --max-time 10 \
+                -H "Accept: application/vnd.github.v3+json" \
+                -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
+                "https://api.github.com/repos/n8n-io/n8n/releases?per_page=30" 2>/dev/null \
+                | jq -r '[.[] | select(.prerelease == false and (.tag_name | test("^n8n@[0-9]+\\.[0-9]+\\.[0-9]+$")))] | .[].tag_name' \
+                | sed 's/^n8n@//' \
+                | sort -V | tail -n1 || true)
+            fi
+
+            # 4. Fallback 3: Docker Hub stable tag digest match
+            if [ -z "$TARGET_VER" ]; then
+              echo "🔍 Falling back to Docker Hub stable tag..."
+              STABLE_DIGEST=$(curl -fsSL --connect-timeout 5 --max-time 10 \
+                "https://hub.docker.com/v2/repositories/n8nio/n8n/tags/stable" 2>/dev/null \
+                | jq -r '.digest // empty' || true)
+              if [ -n "$STABLE_DIGEST" ]; then
+                TARGET_VER=$(curl -fsSL --connect-timeout 5 --max-time 10 \
+                  "https://hub.docker.com/v2/repositories/n8nio/n8n/tags?page_size=100&name=." 2>/dev/null \
+                  | jq -r --arg d "$STABLE_DIGEST" '[.results[] | select(.digest == $d and (.name | test("^[0-9]+\\.[0-9]+\\.[0-9]+$")))] | .[].name' \
+                  | sort -V | tail -n1 || true)
+              fi
             fi
 
             if [ -z "$TARGET_VER" ]; then
@@ -50,7 +119,9 @@ jobs:
           fi
 
           RELEASE_TAG="release/${TARGET_VER}"
-          HTTP_CODE=$(curl -s -o /dev/null -w "%{http_code}" "https://api.github.com/repos/${{ github.repository }}/releases/tags/${RELEASE_TAG}")
+          HTTP_CODE=$(curl -s -o /dev/null -w "%{http_code}" \
+            -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
+            "https://api.github.com/repos/${{ github.repository }}/releases/tags/${RELEASE_TAG}")
 
           if [ "$HTTP_CODE" = "200" ] && [ -z "$INPUT_VER" ]; then
             echo "::notice::Release for version v${TARGET_VER} already exists. Skipping build."
@@ -95,7 +166,7 @@ jobs:
           NODE_VERSION=$(echo "$NODE_RANGE" | grep -oE '[0-9]+' | head -n1)
           NODE_VERSION=${NODE_VERSION:-22}
 
-          PNPM_VERSION=$(echo "$PNPM_SPEC" | sed 's/^pnpm@//')
+          PNPM_VERSION=$(echo "$PNPM_SPEC" | sed -E 's/^pnpm@//; s/\+.*//')
           PNPM_VERSION=${PNPM_VERSION:-10.32.1}
 
           echo "node_version=${NODE_VERSION}" >> "$GITHUB_OUTPUT"
@@ -128,7 +199,17 @@ jobs:
           # 如果配置了 AI Key，在打包前现场将针对该版本的新增词条自动翻译补齐
           if [ -n "$GEMINI_API_KEY" ] || [ -n "$DEEPSEEK_API_KEY" ] || [ -n "$OPENAI_API_KEY" ]; then
             echo "🚀 [构建前预处理] 正在检测并现场翻译该版本可能包含的增量新词条..."
-            python3 scripts/auto_translate.py || true
+            EN_LOCAL=""
+            if [ -f "n8n-source/packages/frontend/@n8n/i18n/src/locales/en.json" ]; then
+              EN_LOCAL="n8n-source/packages/frontend/@n8n/i18n/src/locales/en.json"
+            elif [ -f "n8n-source/packages/editor-ui/src/plugins/i18n/locales/en.json" ]; then
+              EN_LOCAL="n8n-source/packages/editor-ui/src/plugins/i18n/locales/en.json"
+            fi
+            if [ -n "$EN_LOCAL" ]; then
+              python3 scripts/auto_translate.py --en-file "$EN_LOCAL" || true
+            else
+              python3 scripts/auto_translate.py || true
+            fi
           fi
 
       - name: 8. Validate locale, clean empty entries, and inject zh-CN

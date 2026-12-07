@@ -4,6 +4,7 @@
 支持直接调用 DeepSeek / OpenAI API 批量自动翻译
 """
 #!/usr/bin/env python3
+import argparse
 import json
 import os
 import sys
@@ -14,7 +15,11 @@ import urllib.error
 EN_URL = "https://raw.githubusercontent.com/n8n-io/n8n/master/packages/frontend/@n8n/i18n/src/locales/en.json"
 ZH_FILE = "languages/zh-CN.json"
 
-def fetch_official_en():
+def fetch_official_en(en_file=None):
+    if en_file and os.path.exists(en_file):
+        print(f"🔍 正在读取本地官方基准字典: {en_file} ...", flush=True)
+        with open(en_file, "r", encoding="utf-8") as f:
+            return json.load(f)
     print("🔍 正在拉取官方最新的 en.json 基准字典...", flush=True)
     req = urllib.request.Request(EN_URL, headers={"User-Agent": "Mozilla/5.0"})
     with urllib.request.urlopen(req, timeout=30) as resp:
@@ -57,6 +62,10 @@ def batch_translate_ai(texts_dict, api_key, api_base, model):
         return json.loads(content.strip())
 
 def main():
+    parser = argparse.ArgumentParser(description="增量自动翻译 n8n zh-CN 词条")
+    parser.add_argument("--en-file", default=os.getenv("EN_JSON_PATH"), help="本地官方 en.json 路径")
+    args = parser.parse_args()
+
     if not os.path.exists(ZH_FILE):
         print(f"❌ 未找到本地字典: {ZH_FILE}", flush=True)
         sys.exit(1)
@@ -64,7 +73,7 @@ def main():
     with open(ZH_FILE, "r", encoding="utf-8") as f:
         zh_data = json.load(f)
 
-    en_data = fetch_official_en()
+    en_data = fetch_official_en(args.en_file)
     missing = {k: en_data[k] for k in en_data if k not in zh_data}
 
     print(f"📊 官方有效词条: {len(en_data)} | 本地已有: {len(zh_data)}", flush=True)
