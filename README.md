@@ -11,7 +11,7 @@
 
 ## 🌟 项目特色
 
-* 🔄 **无人值守自动化追踪**：GitHub Actions 每 6 小时自动比对 n8n 官方 `stable` 版本，发现新版本自动触发编译与发布。
+* 🔄 **无人值守自动化追踪**：GitHub Actions 每 30 分钟自动比对 n8n 官方 `stable` 版本，检测到新版本后立即触发同步增量翻译、编译与发布。
 * 🧱 **Turborepo 拓扑编译**：严格根据官方源码环境（动态探测 Node/pnpm 版本），递归编译 `@n8n/i18n` 等前置依赖，保证产物 100% 稳定可靠。
 * 🛡️ **智能多语言门禁（Quality Gate）**：内置 `validate_locale.py`，自动清洗空值词条，严格校验插值占位符（如 `{{time}}`），杜绝因格式错误导致的前端渲染崩溃。
 * 📦 **开箱即用 Releases**：每次构建自动发布 `release/X.Y.Z` Tag，提供即插即用的 `editor-ui.tar.gz` 产物。
